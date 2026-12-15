@@ -18,7 +18,7 @@ Description: Fits deep semi-parametric angular-radial (SPAR) models to
     their results.
 URL: https://github.com/ugopjanssen/SPARshiny
 BugReports: https://github.com/ugopjanssen/SPARshiny/issues
-License: GPL (>= 3)
+License: file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1)
 Imports: torch, stats, graphics, grDevices, utils, evd, shiny, bslib

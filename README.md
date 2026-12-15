@@ -96,6 +96,10 @@ comes from:
 - Murphy-Barltrop, C. J. R., Richards, J., Poschlod, B., Sasse, A. and Zscheischler, J.
   (2026). Exploring climate change effects on concurrent floods and concurrent droughts via
   statistical deep learning. *Water Resources Research*. doi:10.1029/2026WR044519.
+  
+## Licence
+
+SPARshiny is free to use for non-commercial purposes, such as research, teaching and personal projects, under the [PolyForm Noncommercial License 1.0.0](LICENSE). For commercial use, please contact [OpenEVT](https://openevt.org/).
 
 ## Use of AI
 
