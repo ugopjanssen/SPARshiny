@@ -1,0 +1,156 @@
+/* SPARshiny app: iOS-style look -------------------------------------------------- */
+
+body { background: #F2F2F7; -webkit-font-smoothing: antialiased; }
+
+/* Top bar: dark frosted glass, logo, pill tabs */
+.navbar {
+  background: rgba(15, 23, 42, 0.92) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  position: sticky; top: 0; z-index: 1000;
+}
+.navbar-brand { display: flex; align-items: center; gap: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.navbar-brand img { height: 34px; }
+.navbar-brand .brand-divider { width: 1px; height: 24px; background: rgba(255, 255, 255, 0.2); }
+.navbar .nav-link {
+  color: rgba(255, 255, 255, 0.7) !important; border-radius: 999px;
+  padding: 6px 14px !important; margin: 0 2px; font-weight: 500;
+  border-bottom: 0 !important; transition: background 0.15s, color 0.15s;
+}
+.navbar .nav-link:hover { color: #fff !important; background: rgba(255, 255, 255, 0.08); }
+.navbar .nav-link.active { color: #fff !important; background: rgba(255, 255, 255, 0.16); }
+.navbar .nav-link.active::after { display: none; }
+
+/* Page layout: white rounded sidebar, no borders */
+.bslib-sidebar-layout {
+  --_border: none; --_border-radius: 0; --_main-bg: transparent; --_sidebar-bg: #FFFFFF;
+  border: 0 !important; background: transparent !important;
+}
+.bslib-sidebar-layout > .sidebar {
+  border: 0 !important; border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+}
+.sidebar-title { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+
+/* Cards */
+.card {
+  border: 0; border-radius: 20px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+}
+.card-header { background: transparent; border-bottom: 0; font-weight: 600; font-size: 1.05rem; padding: 18px 20px 4px; }
+.card-body { padding: 12px 20px 20px; }
+
+/* Inputs */
+.form-control, .form-select, .selectize-input {
+  border-radius: 12px !important; border: 1px solid #E5E5EA !important;
+  background: #F7F7FA !important; box-shadow: none !important;
+}
+.form-control:focus, .form-select:focus, .selectize-input.focus {
+  border-color: #007AFF !important; box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.15) !important;
+}
+.control-label, .form-label { font-weight: 600; font-size: 0.85rem; color: #3A3A3C; }
+.help-block, .form-text { color: #8E8E93; font-size: 0.85rem; }
+.form-check-input:checked { background-color: #007AFF; border-color: #007AFF; }
+.form-check-input[type="checkbox"] { border-radius: 6px; }
+
+/* Slider */
+.irs--shiny .irs-bar { background: #007AFF; border: 0; }
+.irs--shiny .irs-line { background: #E5E5EA; border: 0; }
+.irs--shiny .irs-single { background: #007AFF; border-radius: 8px; }
+.irs--shiny .irs-handle { border: 0; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+
+/* Buttons */
+.btn { border-radius: 12px; font-weight: 600; padding: 10px 16px; }
+.btn-primary { border: 0; box-shadow: 0 4px 14px rgba(0, 122, 255, 0.25); }
+.btn-default { background: #E9F2FF; color: #007AFF; border: 0; }
+.btn-default:hover { background: #D6E8FF; color: #007AFF; }
+.sidebar .btn { width: 100%; margin-top: 6px; }
+
+/* "Informed use only" */
+.accordion { --bs-accordion-border-color: transparent; }
+.accordion-item { border-radius: 14px !important; background: #F7F7FA; overflow: hidden; }
+.accordion-button, .accordion-button:not(.collapsed) {
+  background: #F7F7FA; color: #1C1C1E; font-weight: 600; box-shadow: none !important;
+}
+
+/* Text output and tables */
+pre {
+  background: #F7F7FA; border: 0; border-radius: 14px; padding: 14px 16px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem;
+}
+table { font-size: 0.88rem; }
+.table > :not(caption) > * > * { border-bottom-color: #F0F0F3; padding: 8px 10px; }
+.table thead th { color: #8E8E93; font-weight: 600; border-bottom: 1px solid #E5E5EA; }
+
+/* Plot tabs as an iOS segmented control */
+.card .nav-tabs { border: 0; background: #EFEFF4; border-radius: 12px; padding: 3px; display: inline-flex; gap: 2px; }
+.card .nav-tabs .nav-link { border: 0; border-radius: 9px; color: #3A3A3C; padding: 6px 14px; font-weight: 500; }
+.card .nav-tabs .nav-link.active { background: #FFFFFF; color: #1C1C1E; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+/* Notifications and progress */
+.shiny-notification {
+  border: 0; border-radius: 16px; background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+}
+.progress { border-radius: 999px; height: 6px; }
+.progress-bar { background: #007AFF; }
+
+/* The big answer on the Results page */
+.big-number { font-size: 2.4rem; font-weight: 700; letter-spacing: -0.03em; color: #007AFF; margin: 4px 0 12px; }
+
+.shiny-plot-output img { border-radius: 12px; }
+hr { border-color: #E5E5EA; opacity: 1; }
+
+/* File upload: one clean rounded field, thin progress line, no squashed text */
+.input-group { flex-wrap: nowrap; align-items: stretch; }
+.input-group-btn, .input-group-prepend { display: flex; }
+.sidebar .btn-file {
+  width: auto; margin: 0; display: flex; align-items: center;
+  border-radius: 12px 0 0 12px !important; background: #E9F2FF; color: #007AFF; box-shadow: none;
+}
+.input-group > .form-control { border-radius: 0 12px 12px 0 !important; border-left: 0 !important; }
+.shiny-file-input-progress { height: 4px !important; margin: 8px 0 0 0; background: #E5E5EA; }
+.shiny-file-input-progress .progress-bar { font-size: 0; }
+.shiny-file-input-progress .progress-bar.progress-bar-danger {
+  font-size: 0.75rem; line-height: 1.6; background: #FF3B30;
+}
+.shiny-file-input-progress:has(.progress-bar-danger) { height: auto !important; }
+
+/* Action buttons: solid blue (Shiny also gives them btn-default) */
+.btn.btn-primary { background: #007AFF; color: #FFFFFF; }
+.btn.btn-primary:hover { background: #0066D6; color: #FFFFFF; }
+
+/* Results answer: question, three stat tiles, chips */
+.answer-question { font-size: 1rem; color: #3A3A3C; margin-bottom: 18px; line-height: 2; }
+.chip {
+  display: inline-block; padding: 2px 10px; margin: 0 2px; border-radius: 999px;
+  background: #F2F2F7; color: #1C1C1E; font-size: 0.85rem; font-weight: 500; line-height: 1.7;
+}
+.answer-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.stat { background: #F7F7FA; border-radius: 16px; padding: 16px 18px; }
+.stat-main { background: #E9F2FF; }
+.stat-label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #8E8E93; }
+.stat-value { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.03em; color: #1C1C1E; margin-top: 4px; }
+.stat-main .stat-value { color: #007AFF; }
+.stat-unit { font-size: 0.95rem; font-weight: 500; letter-spacing: 0; color: #8E8E93; margin-left: 4px; }
+.answer-levels { margin-top: 16px; font-size: 0.85rem; color: #8E8E93; }
+
+/* Plot tabs: compact pill next to the card title, not full width */
+.card-header:has(.nav-tabs) { display: flex; align-items: center; gap: 16px; }
+.card-header .nav-tabs, .card-header-tabs {
+  flex: 0 0 auto !important; width: auto !important; margin: 0 !important;
+}
+
+/* Results answer and maths boxes: one consistent look --------------------------- */
+.answer-stats .stat { display: flex; flex-direction: column; }
+.answer-stats .stat-label { white-space: nowrap; }
+.answer-stats .stat-value { white-space: nowrap; line-height: 1.1; font-size: clamp(1.6rem, 2.4vw, 2.4rem); }
+.answer-stats .stat-sub { color: #8E8E93; font-size: 0.95rem; margin-top: 6px; }
+.answer-math { margin-top: 16px; padding: 12px 18px; background: #F5F5F7; border-radius: 12px; }
+.answer-math p { margin: 4px 0 0 0; color: #3A3A3C; }
+.card .MathJax_Display { margin: 6px 0 !important; }
+
+/* Event set table: compact, numbers lined up */
+.event-table table { width: auto; min-width: 360px; font-variant-numeric: tabular-nums; }
+.event-table th, .event-table td { padding: 6px 20px !important; }

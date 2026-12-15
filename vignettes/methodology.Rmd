@@ -1,0 +1,491 @@
+---
+title: "The SPARshiny methodology"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{The SPARshiny methodology}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+The SPARshiny framework models the joint behaviour of multiple variables, including their
+extremes, in a highly flexible and parsimonious manner. For the joint extremes, the
+semi-parametric angular-radial (SPAR) model with neural networks is used to capture the asymptotic behaviour of radii, while alternative techniques are employed for modelling the joint body and angular distributions. Once the SPARshiny framework has been fitted, it can be used for a wide variety of use cases, including simulation, event set generation, return level and return curve estimation, and approximation of failure set probabilities.
+
+This vignette describes what the package does, step by step. The app guide
+(`vignette("app-guide", package = "SPARshiny")`) explains how to use the Shiny app.
+
+The descriptions provided below are brief and leave out many details regarding the deepSPAR framework. If you would like to know more of the technical details, we strongly encourage you to first read Mackay et al. (2026) and Murphy-Barltrop et al. (2026).
+
+**Contents**
+
+1. [Overview](#overview)
+2. [Preprocessing](#preprocessing)
+3. [Angular-radial decomposition](#angular-radial-decomposition)
+4. [The threshold: defining the joint tail](#the-threshold-defining-the-joint-tail)
+5. [The conditional radial tail: a GPD in every direction](#the-conditional-radial-tail-a-gpd-in-every-direction)
+6. [Modelling the angular distribution](#modelling-the-angular-distribution)
+7. [Modelling the joint body](#modelling-the-joint-body)
+8. [Simulating from the fitted model](#simulating-from-the-fitted-model)
+9. [Training, validation and hold-out data](#training-validation-and-hold-out-data)
+10. [Checking the fit](#checking-the-fit)
+11. [Using the simulation](#using-the-simulation)
+12. [Comparison with Heffernan-Tawn](#comparison-with-heffernan-tawn)
+13. [References](#references)
+
+# Overview
+
+Let $\bf{X} = (X_1, \dots, X_d)$ be any continuous, $d$-dimensional random vector. SPARshiny proceeds as follows:
+
+1. **Preprocess** each variable onto a comparable (normalised) scale and centre the data at $(0,\dots,0)$.
+2. Decompose the vector into radial $R$ and angular $\bf{W}$ components.
+3. Fit a **threshold function** $u(\bf{w})$: how large a radius must be, in direction $\bf{w}$, to count as extreme.
+4. Fit a **generalised Pareto distribution (GPD)** to the radii above the threshold (the joint tail), with
+   scale and shape parameter functions that change smoothly with direction.
+5. Fit a model for the **angles** of threshold exceeding observations (the joint tail).
+6. Fit a model for non-threshold exceeding observations (the joint body).
+7. **Simulate** new points from the fitted model(s) and transform them back to the
+   original scale.
+
+**The data are treated as IID.** Given some large $n$, we assume realisations $\bf{X}_1, \dots, \bf{X}_n$ (one per time step) of $\bf{X}$ are independent and identically distributed draws from one joint
+distribution. The model has no temporal dependence (persistence from one time step to
+the next) and no non-stationarity (trends or seasonality). This implies that:
+
+- Estimated probabilities are per time step, and return periods are converted to years with $n_y$,
+  the number of observations per year, as if time steps were independent.
+- Simulated points, including the event sets, are independent draws, so a simulated
+  record has no persistence between neighbouring time steps.
+- Time order is used only by the hold-out options, which give a
+  fairer check when neighbouring rows are in fact alike.
+  
+In general, temporal dependence can be accounted for via block bootstrapping procedures; see Murphy-Barltrop et al. (2026) for further details.
+
+Please note that steps 2 to 4 are analogous with fitting the deepSPAR framework first introduced in Mackay et al. (2026). Steps 5 and 6 on the other hand involve novel methodologies. Moreover, SPARshiny introduces several novel use cases for the SPAR framework.
+
+The package makes it straightforward to fit the SPARshiny framework. One need just follow the steps below.  
+
+```{r}
+library(SPARshiny)
+
+pp  <- preprocess_spar(discharge2d)                 # step 1 (discharge2d: raw example data)
+fit <- fit_spar(pp$Z, tau = 0.8, holdout = "block") # steps 2 to 6
+X.sim <- unpreprocess_spar(simulate_spar(fit, n = 1e6), pp)   # step 7, original units
+```
+
+The package contains two example data sets, both weekly maxima of simulated river discharge in their raw units: `discharge2d` (the Ammer and the Iller, also loaded by the app's example button) and `discharge4d` (the same plus the Lech and the Loisach, available in R only). See `?discharge2d` and `?discharge4d`.
+
+# Preprocessing
+
+To fit the SPAR model, the data first needs to be centred at the origin $(0,\dots,0)$ and star-shaped: see Mackay and Jonathan (2023) for further details. It also helps if the variables are on a similar scale. Raw environmental data rarely look like this. We follow Mackay et al. (2026) and Murphy-Barltrop et al. (2026), and transform each variable $X_j$, $j = 1,\dots,d$, as follows
+
+$$
+Y_j =
+\begin{cases}
+\log\!\left(\exp(X_j / \sigma_j + c_j) - 1\right), & X_j \text{ positive } (X_j \ge 0),\\[4pt]
+X_j / \sigma_j, & X_j \text{ real-valued } (X_j \in \mathbb{R}),
+\end{cases}
+$$
+
+where $\sigma_j$ is the standard deviation of $X_j$, and $c_j$ is a small shift:
+
+- $c_j = 0$ if $X_j$ is strictly positive (no exact zeros), as in Murphy-Barltrop et al.
+  (2026);
+- $c_j = 0.005$ if $X_j$ has exact zeros (for example, dry days in rainfall data).
+  Without the shift a zero would give $\log(0) = -\infty$. The shift is added after
+  dividing by $\sigma_j$, so its size relative to the data is the same whatever the units
+  (`zero.shift` in `preprocess_spar()`).
+
+When transforming back, the shift is subtracted again, and any value of a positive
+variable that comes out below 0 is set to 0. Simulated values are therefore never
+negative, and the zeros in the data correspond to simulated values of exactly 0.
+
+- Dividing by $\sigma_j$ puts all variables on the same scale (i.e., $\text{Var}(X_j/\sigma_j) = 1$ for all $j$) and prevents numerical overflow in the exponential.
+- The map $\phi(x) = \log(e^x - 1)$ takes $(0, \infty)$ to the whole real line. It
+  leaves the upper tail essentially unchanged, since $\phi(x) \sim x$ for large $x$,
+  and stretches values near 0, since $\phi(x) \sim \log x$ as $x \to 0$. This makes a
+  natural lower bound at 0 much easier to model.
+
+All variables are then shifted together so that their **geometric median** sits at the origin. Letting $\bf{y}_1,\dots,\bf{y}_n$ denote realisations of the vector $\bf{Y} = (Y_1,\dots,Y_d)$, the geometric median is given by
+
+$$
+\bf{m} = \arg\min_{\bf{c} \in \mathbb{R}^d} \sum_{i=1}^{n} \lVert \bf{y}_i - \bf{c} \rVert .
+$$
+
+It is computed with Weiszfeld's algorithm (Weiszfeld, 1937). The geometric median typically lies inside the bulk of the data, giving a natural centre point for the SPAR model. The centred random vector is given by
+$$ 
+\bf{Z} = \bf{Y} - \bf{m},
+$$
+and we proceed to fit the SPAR model to $\bf{Z}$. 
+
+The pre-processing is invertible, so SPAR model simulations for $\bf{Z}$ can always be translated back to the original units (`unpreprocess_spar()`). We stress that pre-processing is *not the same* as explicitly modelling the marginal distributions. This step simply allows for a more convenient scale upon which to fit the SPAR model that simultaneously guarantees that we do not simulate negative values for positive environmental variables.
+
+```{r}
+pp <- preprocess_spar(X, positive = c(TRUE, TRUE))   # by default: columns that are all 0 or above
+pp$shift      # 0.005 for positive columns with exact zeros, 0 otherwise
+pp$sigma      # standard deviations
+pp$centre     # geometric median of the transformed data
+```
+
+# Angular-radial decomposition
+
+The preprocessed vector $\bf{Z}$ is transformed into radial and angular components, defined via
+
+$$
+R = \lVert \bf{Z} \rVert \geq 0, \qquad \bf{W} = \bf{Z} / \lVert \bf{Z} \rVert \in \mathcal{S}^{d-1},
+$$
+
+where $\lVert \cdot \rVert$ is the Euclidean norm and $\mathcal{S}^{d-1}$ is the unit
+hypersphere (the unit circle when $d = 2$). The angular vector $\bf{W}$ tells us in which 'direction' an event occurs (e.g., which orthant), while the radial variable $R$ tells us something about the magnitude of an event - particularly when some, or all, variables are extreme. The map is one-to-one (excluding the origin), so no information is lost. An event is extreme when it is far from the origin relative to a fixed direction - whichever variables are responsible. This includes points that are extreme in one variable only, and in several at once.
+
+The SPAR model (Mackay and Jonathan, 2023) writes the joint density of $(R, \bf{W})$ as
+
+$$
+f_{R,\bf{W}}(r, \bf{w}) = f_{\bf{W}}(\bf{w})\, f_{R \mid \bf{W}}(r \mid \bf{w}),
+$$
+
+and models the two parts separately: the distribution of angles $f_{\bf{W}}$, and the
+conditional distribution of radii in each direction, $f_{R \mid \bf{W}}$.
+
+# The threshold: defining the joint tail
+
+To define the joint tail, we consider the tail of the conditional distribution $R \mid \bf{W}=\bf{w}$ for all $\bf{w}$. In practice, this involves defining some threshold, above which we consider the conditional variable to be extreme. We define this threshold as follows: for a quantile level $\tau$ close to 1 (`tau` in the package), let $u(\bf{w})$ denote the $\tau$-quantile of $R \mid \bf{W}=\bf{w}$, i.e.,
+
+$$
+\Pr\{R \le u(\bf{w}) \mid \bf{W} = \bf{w}\} = \tau .
+$$
+
+We refer to $u(\bf{w})$ as the threshold function. Any events 'exceeding' the threshold function we consider to be part of the joint tail, while non-threshold-exceeding events constitute the joint body.
+
+In our framework, we model $u(\bf{w})$ using a neural network (specifically, a multilayer perceptron with ReLU activations and an exponential output, so $u(\bf{w}) > 0$), fitted using standard quantile regression techniques (Koenker, 2017). Specifically, we minimise the tilted loss function
+
+$$
+L_u = \sum_{i=1}^{n} \rho_\tau\{r_i - u(\bf{w}_i)\}, \qquad \rho_\tau(y) = y\,(\tau - \mathbb{1}\{y < 0\}),
+$$
+where $(r_1,\bf{w}_1),\dots,(r_n,\bf{w}_n),$ denote independent realisations of $(R,\bf{W})$. 
+
+Training uses the Adam optimiser (Kingma and Ba, 2017) with learning rate $10^{-3}$, mini-batches of 1,024, and at most 500 epochs, and stops early after 5 epochs without improvement on a validation set (see [Training, validation and hold-out data](#training-validation-and-hold-out-data)).
+
+# The conditional radial tail: a GPD in every direction
+
+Above the threshold function, the radial excess size is assumed to follow a generalised Pareto
+distribution (GPD) whose parameters are direction dependent:
+
+$$
+\Pr\{R - u(\bf{w}) > y \mid R > u(\bf{w}), \bf{W} = \bf{w}\} = \left(1 + \xi(\bf{w})\, \frac{y}{\sigma(\bf{w})}\right)^{-1/\xi(\bf{w})}, \qquad y > 0 ,
+$$
+
+where $y$ is further restricted to $0 < y < -\sigma(\bf{w})/\xi(\bf{w})$ when $\xi(\bf{w}) < 0$.
+When $\xi(\bf{w}) = 0$ the right-hand side is interpreted as its limit,
+$\exp\{-y/\sigma(\bf{w})\}$: an exponential tail.
+
+- $\sigma(\bf{w}) > 0$ is the **scale function**: how spread out the extremes are in direction $\bf{w}$.
+- $\xi(\bf{w})$ is the **shape**: how heavy the tail is. If $\xi(\bf{w}) < 0$, the tail has an
+  upper limit, $u(\bf{w}) - \sigma(\bf{w})/\xi(\bf{w})$.
+
+A second neural network is used to model the parameter functions. Most hidden layers are shared,
+but the scale and shape functions each have their own last hidden layer and output; this is known as hard-parameter sharing. The network works with $\nu(\bf{w}) = \sigma(\bf{w})\,(1 + \xi(\bf{w}))$ instead of $\sigma(\bf{w})$, an orthogonal reparametrisation of the GPD that makes fitting more stable (Pasche and Engelke, 2024). We use the activation function $\arctan(\cdot)/\pi$ for the shape output to ensure $\xi(\bf{w})$ lies in $(-0.5, 0.5)$; this keeps the likelihood regular and generally reduces the risk of the loss function diverging. An exponential activation function is used to ensure $\nu(\bf{w}) > 0$. 
+
+The network minimises the GPD negative log-likelihood of the exceedances. Negative shapes make this loss irregular, so training follows the bespoke scheme proposed in Mackay et al. (2026):
+
+- The network initialises with $\xi(\bf{w}) = 0.01$ in every direction, so the loss is finite at
+  the start.
+- Training is full-batch Adam at a learning rate of $10^{-3}$, with early stopping
+  (patience 5).
+- The weights from the epoch with the lowest validation loss are kept.
+- Training then restarts from those weights at each smaller learning rate in turn
+  ($5 \times 10^{-4}$, $2.5 \times 10^{-4}$, $10^{-4}$, $5 \times 10^{-5}$), with a fresh
+  optimiser, at most 200 epochs and patience 10. After each restart the best weights are
+  kept only if they lower the validation loss; otherwise the previous best weights are
+  restored, and the next learning rate starts from them.
+
+The **Fit** tab of the app illustrates the outputs from $u(\bf{w})$, $\sigma(\bf{w})$ and $\xi(\bf{w})$ (the functions against the polar angle when $d = 2$, and histograms of outputted values otherwise).
+
+# Modelling the angular distribution
+
+The threshold and the GPD parameter functions capture the tail behaviour of the radial variable. To fully describe the joint tail, one must also specify a model for the angular distribution of threshold-exceeding observations, i.e., $\bf{W} \mid R > u(\bf{W})$. There are two things to note here. First, no asymptotic distribution is required for this modelling step, owing to the fact that $\bf{W} \mid R > u(\bf{W}) \overset{\mathrm{d}}{=} \bf{W}$ (Mackay and Jonathan, 2023). Hence, standard statistical techniques can be used. However, the distribution of $\bf{W} \mid R > u(\bf{W})$ is multi-dimensional and lies on the hypersphere, thus techniques are required that can capture data on the hypersphere.
+
+In the following, we introduce three ways in which one can model the distribution of $\bf{W} \mid R > u(\bf{W})$. Each has been implemented within the package (see `tail.method` in `fit_spar()`).
+
+**Resampling.** Draw observed directions at random with replacement from the set of angular observations. This is the empirical resampling used by Murphy-Barltrop et al. (2026), among others. It is simple and exact for the data, but it can only repeat directions that were observed in the data. No novel angular directions are generated via this technique.
+
+**Smoothed resampling** (the default). Draw an observed angle as above, then nudge it a
+little using a specific kernel. This is the same as sampling from a kernel density estimate, and is analogous to the technique introduced in Mackay et al. (2026).
+
+- Directions get a von Mises-Fisher nudge, a random rotation concentrated around the
+  observed direction and simulated with the algorithm of Wood (1994). A larger concentration
+  $\kappa$ means a smaller nudge.
+- The nudge size $\kappa$ acts as the bandwidth of the kernel density estimate, and is
+  chosen from the data by leave-one-out likelihood cross-validation: the value that
+  maximises $\sum_i \log \hat f_{-i}(\bf{w}_i)$, where $\hat f_{-i}$ is the kernel density
+  estimate built from all observed directions except $\bf{w}_i$. Only the observed
+  directions are used, so the choice does not depend on the number of years or the
+  number of observations per year. It can be fixed by hand instead with
+  `smooth.args = list(tail.kappa = ...)` in `fit_spar()`.
+- Each evaluation compares every pair of points, which is slow for large samples. The
+  search therefore runs on random subsamples (2 subsamples of 1,500 directions), the
+  estimates are averaged on the log scale. The result is then moved to the number of
+  points the kernel density estimate is built from, the $n_{\text{exc}}$ observed
+  threshold exceedances (not the full sample size $n$), with the usual kernel rate for a
+  sphere of dimension $q = d - 1$: $\kappa \propto n_{\text{exc}}^{2/(q+4)}$. That is, the
+  subsample estimate is multiplied by $(n_{\text{exc}}/1500)^{2/(q+4)}$; with 1,500 or
+  fewer exceedances, all of them are used and no scaling is needed. This adds a few seconds
+  to a fit, whatever the sample size.
+
+**GAN.** A generative adversarial network (Goodfellow et al., 2014) is fitted to the threshold exceeding angular observations and used to generate new angular data. 
+
+- The generator turns random noise (4 dimensions) into $d$ numbers and divides them by
+  their length, so its output always lies on the hypersphere. 
+- The discriminator learns to tell real points from generated ones. 
+- By default, both networks have 3 hidden layers of 64 neurons, and they are trained against each other
+  with Adam (learning rate $3 \times 10^{-4}$).
+- The GAN is the most flexible option and the slowest. It is useful when resampling
+  would repeat too few distinct directions; for example, in higher dimensions or settings with lower sample
+  sizes.
+
+```{r}
+fit <- fit_spar(pp$Z, tail.method = "smoothed", body.method = "GAN")
+```
+
+# Modelling the joint body 
+
+The joint body is defined by the region $\{\bf{z} : \Vert \bf{z} \Vert \leq u(\bf{z}/\Vert \bf{z} \Vert)\}$, i.e., the distribution of $\bf{Z} \mid R \leq u(\bf{W})$. This corresponds with the non-threshold-exceeding points. The GPD model for the radii is not valid on this region.
+
+Standard statistical techniques can be used to model the joint body. We use exactly the same techniques as for the angular distribution, albeit with a few extra steps. 
+
+First, we define the scaled radial variable $S := R/u(\bf{W})$, noting that for all points in the joint body we have $S \in (0,1]$ by definition. We then consider the joint distribution of $(S,\bf{W})$ in the joint body. As with the original decomposition, one can easily transform between the Cartesian and angular-radial scales: in particular, we have that $\bf{Z} = S\cdot u(\bf{W})\cdot \bf{W}$.
+
+We then apply each of the techniques to model the joint body (see `body.method` in `fit_spar()`). For each technique, we provide some additional details below.
+
+**Resampling.** This is identical as for the angular distribution; we simply sample $(S,\bf{W})$ with replacement. This tends to be sufficient for low-dimensional or high sample size settings.
+
+**Smoothed resampling.** Draw an observed pair $(s, \bf{w})$ as above, then nudge it a
+little using a joint kernel on $(S,\bf{W})$. This is the same as sampling from a kernel density estimate. 
+
+- Directions get a von Mises-Fisher nudge with concentration $\kappa$, as before.
+- Scaled radii get a normal nudge with standard deviation $h$, reflected back into
+  $[0, 1]$.
+- $\kappa$ and $h$ are chosen together by leave-one-out likelihood cross-validation, as
+  for the angular distribution, with the product kernel (von Mises-Fisher on $\bf{w}$ times the reflected
+  normal on $s$). The search runs on 3 random subsamples of 800 points, alternating
+  between $\kappa$ and $h$. The result is moved to the $n_{\text{body}} = n - n_{\text{exc}}$
+  observed body points with the rate for dimension $q = d$ (the $d - 1$ dimensions of the
+  sphere, plus one for $s$): $\kappa \propto n_{\text{body}}^{2/(q+4)}$ and
+  $h \propto n_{\text{body}}^{-1/(q+4)}$, i.e., multiplied by
+  $(n_{\text{body}}/800)^{2/(q+4)}$ and $(n_{\text{body}}/800)^{-1/(q+4)}$. Fixed values
+  can be given with `smooth.args = list(body.kappa = ..., body.h = ...)`.
+
+**GAN.** A GAN is fitted to the joint body $(S,\bf{W})$ and used to generate new scaled radii and angular data. 
+
+- The generator turns random noise (4 dimensions) into $d+1$ numbers. The first $d$ numbers are divided by
+  their length (Euclidean norm), so they lie on the hypersphere.
+- The last number has a sigmoid activation function, giving $S \in (0, 1)$.
+- The rest of the network architecture and setup is identical as for the angular distribution.
+
+# Simulating from the fitted model
+
+`simulate_spar(fit, n)` draws $n$ new points:
+
+- **Tail** ($n_t = \text{round}\{n(1-\tau)\}$ points): draw $\bf{w}$ from the angular distribution of exceedances, draw an excess $y$ from the GPD with parameters $\sigma(\bf{w}), \xi(\bf{w})$, and set $\bf{z} = \{u(\bf{w}) + y\}\,\bf{w}$.
+- **Body** ($n - n_t$ points): draw $(s,\bf{w})$ from the body model and set $\bf{z} = s\cdot u(\bf{w})\cdot\bf{w}$.
+
+These proportions match the definition of the threshold, so the simulation describes
+the whole joint distribution, body and tail, in one model. Typically, we replace $\tau$ here with its empirical counterpart, i.e., given an estimate of the threshold function $\hat{u}(\cdot)$, we set $\hat{\tau} = (1/n)\sum_{i=1}^n \mathbb{1}(\Vert \bf{z}_i \Vert \leq \hat{u}(\bf{z}_i/\Vert \bf{z}_i \Vert) ).$ This accounts for the fact the threshold function will seldom be estimated perfectly in practice. The function `unpreprocess_spar()` then returns the simulated points to the original units.
+
+# Training, validation and hold-out data
+
+Two different splits are used, for different purposes.
+
+- **Hold-out data** (`holdout` in `fit_spar()`). Before fitting, a share of the data (10%
+  by default) can be set aside. The model never sees it, and the diagnostics can then
+  compare the model with genuinely new data. The options are:
+  - `"random"`: 10% of rows at random
+  - `"block"`: a random block of consecutive rows
+  - `"last"`: the last 10% of rows
+  - `"none"`: fit on everything
+
+  With time-dependent data, neighbouring rows are similar, so scattered random rows make
+  the check look better than it is. A block avoids that.
+- **Validation data.** Inside the fitting rows, each network holds back a random 10% of
+  its training points to decide when to stop training (early stopping). This split is
+  always random and is not something the user chooses.
+
+# Checking the fit
+
+`check_spar(fit, data = "test")` simulates from the model and compares the simulation
+with the held-out data (or the fitting data); `plot_check()` draws the diagnostics. The
+body, tail and overall plots are in the original units.
+
+- **GPD QQ plot.** Each exceedance is transformed to the standard exponential scale
+  using the fitted $u(\bf{w})$, $\sigma(\bf{w})$ and $\xi(\bf{w})$, and the result is compared with
+  exponential quantiles, with 95% bounds. Points near the line mean the sizes of the
+  extremes are right in every direction.
+- **Body.** Marginal QQ plots, plus pairwise scatter plots of the data and the simulation side by
+  side, for points below the threshold.
+- **Tail.** The same for points above the threshold, plus empirical estimates of the dependence measure $\chi(q)$ for each pair.
+- **Overall.** Marginal QQ plots and pairwise scatterplots for the combined body and tail observations.
+
+Here $\chi(q) = \Pr\{F_2(X_2) > q \mid F_1(X_1) > q\}$, for a quantile level $q \in (0, 1)$,
+measures how often variable $X_2 \sim F_2$ is extreme given $X_1 \sim F_1$ is. (We write $q$
+rather than the usual $u$ to avoid confusion with the threshold function $u(\bf{w})$.) Values near 0 mean extremes rarely coincide; values near
+1 mean they usually do.
+
+# Using the simulation
+
+All results are estimated from a large simulation in the original units. Below, $n_y$
+is the number of observations per year (e.g., 52 for weekly maxima data), so an event with a return
+period of $N$ years has probability $1/(n_y N)$ per time step.
+
+**Joint probabilities.** For chosen variables $X_1, \dots, X_k$, let $x_j$ be the
+$N$-year return level of $X_j$ on its own, so $\Pr(X_j > x_j) = 1/(n_y N)$. The probability
+that all of them are beyond their levels **at the same time step**, and the corresponding
+joint return period $N_J$, are
+
+$$
+p = \Pr(X_1 > x_1, \dots, X_k > x_k), \qquad N_J = \frac{1}{n_y\, p} \text{ years},
+$$
+
+or with $<$ for the lower tail (simultaneous low extremes). The app shows the answer and the
+$N$-year levels without these formulas. The app compares $N_J$ with its value under independence, $1 / \{n_y (n_y N)^{-k}\}$. The ratio between the two shows how much more often the variables are extreme together than chance alone would give.
+
+**Return levels.** The level exceeded on average once every $N$ years, for each marginal
+variable, from the model and from the data. Please note that **no marginal model** is fitted to the variables. The marginal tails are approximated using the fitted models, a feature which illustrates the parsimonious nature of the framework.   
+
+**Event sets.** A synthetic record of a chosen length: for $Y$ years, the app draws
+$n = n_y Y$ points with `simulate_spar()`, puts them in random order (the function returns
+the body points first, then the tail points), and labels them year $1, \dots, Y$ and time
+step $1, \dots, n_y$. The event set covers the whole distribution, body and tail, not just
+the extremes, and is separate from the joint probability above. The points are
+independent draws, so the record has no temporal dependence from one time step to the
+next.
+
+```{r}
+years <- 1000
+E <- unpreprocess_spar(simulate_spar(fit, n = 52 * years), pp)
+E <- data.frame(Year = rep(1:years, each = 52), Step = rep(1:52, years), E[sample(nrow(E)), ])
+```
+
+**Return curves.** For a pair $(X, Y)$, the $p$-probability return curve is the set of
+points with
+
+$$
+\Pr(X > x, Y > y) = p .
+$$
+
+See Murphy-Barltrop et al. (2023) for further details. As for the other results, the
+probability is per time step, so the 1-in-$N$-year return curve is the curve with
+$p = 1/(n_y N)$. Every point on it is an equally rare combination. `return_curves()`
+estimates the curves empirically from the simulation, and then imposes theoretical
+properties to ensure validity of the curve estimates. Theoretical properties are imposed
+using functions adapted from the ReturnCurves R package (André and Murphy-Barltrop, 2026;
+<https://github.com/lidiamandre/ReturnCurves>).
+
+The lower tail uses the same method on $(-X, -Y)$. On log axes, the curves are found on
+the log scale and mapped back, which gives the same curves with points spread evenly
+across the plot.
+
+```{r}
+return_curves(X.sim, pair = c(1, 2), periods = c(1, 10, 100), n_y = 52)  # columns 1 and 2
+plot_return_curves(X.obs, X.sim, pair = c(1, 2))
+```
+
+# Comparison with Heffernan-Tawn
+
+The conditional extremes model of Heffernan and Tawn (2004) is a widely used
+modelling technique for multivariate extremes. On standard Laplace margins, for a conditioning variable $X$ above a high threshold $u$, we assume each other variable $Y$ follows
+
+$$
+Y = \alpha X + X^{\beta} Z, \; \; -1 \le \alpha \le 1,\; \beta < 1,
+$$
+
+with $Z$ denoting a residual variable independent of $X$, and $X - u \sim \text{Exp}(1)$. The parameters $\alpha$ and $\beta$ are estimated by assuming $Z$ follows a normal distribution; this is only a working assumption for estimation. To simulate, $X$ is drawn as $u$ plus a standard exponential variable, and $Z$ is resampled from the fitted residuals $\hat{z}_i = (y_i - \hat\alpha x_i)/x_i^{\hat\beta}$, so its distribution is not assumed to be normal. With more than two variables, the residuals of all non-conditioning variables are resampled together, which keeps their dependence.
+
+In the package, we also provide functions that enable one to compare model fits from the SPARshiny and conditional extremes framework. The goal of this comparison is to illustrate that SPARshiny is more flexible in the sense it captures the whole distribution of the data (i.e., it does not require conditioning on one variable being extreme), and that SPARshiny is self-consistent. The latter point follows from the fact we do not have to fit separate models for different conditioning variables.  
+
+**Credit.** The Heffernan-Tawn code is not original to SPARshiny. The standard
+implementation is the texmex R package (Southworth, Heffernan and Metcalfe, 2024;
+<https://CRAN.R-project.org/package=texmex>). SPARshiny uses Callum Murphy-Barltrop's code
+(<https://github.com/callumbarltrop/SPAR>), which is adapted from texmex, copied with only
+formatting changes. Only the wrappers that connect it to SPARshiny (`ht_fit()`,
+`ht_simulate()`, `compare_ht()` and the plots) are new. In outline:
+
+- **Margins.** Each variable is moved to Laplace margins through its ranks.
+- **Fitting.** $(\alpha, \beta)$ are found by maximum likelihood, from several starting
+  values, with link functions that keep the parameters valid.
+- **Constrained fit** (optional, `constrain = TRUE`). This adds the constraints of Keef,
+  Papastathopoulos and Tawn (2013), which stop the fitted conditional quantiles from
+  crossing those of perfect positive or negative dependence. It is typically 3 to 8 times
+  slower, and can noticeably lower $\beta$.
+- **Back to the data scale.** Simulations return to the original units through a
+  semi-parametric margin for each variable: the empirical distribution below the
+  threshold quantile, and a GPD above it, so values beyond the largest observation are
+  possible (`from_laplace()`).
+
+The comparison (`compare_ht()`, `plot_compare_ht()`) highlights two differences:
+
+1. **Validity.** Heffernan-Tawn only describes the data when the conditioning variable
+   is extreme, so its simulations cover only that region. SPARshiny describes the whole
+   joint distribution, body and tail, with one model.
+2. **Consistency.** Heffernan-Tawn needs a separate fit for each conditioning variable,
+   and the fits need not agree. For example, $\chi(q)$ is the same quantity whichever
+   variable one conditions on, yet the two Heffernan-Tawn fits can give different
+   curves. SPARshiny gives a single answer.
+
+```{r}
+cmp <- compare_ht(fit, q = 0.9, n.sim = 1e5)
+ht_table(cmp)                              # alpha and beta for each conditioning variable
+plot_compare_ht(cmp, 1:2, "scatter")       # original scale
+plot_compare_ht(cmp, 1:2, "chi")
+```
+
+# References
+
+André, L. M. and Murphy-Barltrop, C. J. R. (2026). *ReturnCurves: Estimation of return
+curves*. R package version 1.0.2. <https://github.com/lidiamandre/ReturnCurves>
+
+Goodfellow, I., Pouget-Abadie, J., Mirza, M., Xu, B., Warde-Farley, D., Ozair, S.,
+Courville, A. and Bengio, Y. (2014). Generative adversarial nets. *Advances in Neural
+Information Processing Systems*, 27.
+
+Heffernan, J. E. and Tawn, J. A. (2004). A conditional approach for multivariate
+extreme values. *Journal of the Royal Statistical Society: Series B*, 66(3), 497-546.
+
+Keef, C., Papastathopoulos, I. and Tawn, J. A. (2013). Estimation of the conditional
+distribution of a multivariate variable given that one of its components is large:
+additional constraints for the Heffernan and Tawn model. *Journal of Multivariate
+Analysis*, 115, 396-404.
+
+Kingma, D. P. and Ba, J. (2017). Adam: a method for stochastic optimization.
+*arXiv:1412.6980*.
+
+Koenker, R. (2017). Quantile regression: 40 years on. *Annual Review of Economics*, 9,
+155-176.
+
+Mackay, E. and Jonathan, P. (2023). Modelling multivariate extremes through
+angular-radial decomposition of the density function. *arXiv:2310.12711*.
+
+Mackay, E., Murphy-Barltrop, C. J. R., Richards, J. and Jonathan, P. (2026). Deep
+learning joint extremes of metocean variables using the SPAR model. *Journal of
+Offshore Mechanics and Arctic Engineering*, 148, 021201.
+
+Murphy-Barltrop, C. J. R., Richards, J., Poschlod, B., Sasse, A. and Zscheischler, J.
+(2026). Exploring climate change effects on concurrent floods and concurrent droughts
+via statistical deep learning. *Water Resources Research*. doi:10.1029/2026WR044519.
+
+Murphy-Barltrop, C. J. R., Wadsworth, J. L. and Eastoe, E. F. (2023). New estimation
+methods for extremal bivariate return curves. *Environmetrics*, e2797.
+
+Pasche, O. C. and Engelke, S. (2024). Neural networks for extreme quantile regression
+with an application to forecasting of flood risk. *Annals of Applied Statistics*, 18(4).
+
+Southworth, H., Heffernan, J. E. and Metcalfe, P. D. (2024). *texmex: Statistical
+modelling of extreme values*. R package version 2.4.9.
+<https://CRAN.R-project.org/package=texmex>
+
+Weiszfeld, E. (1937). Sur le point pour lequel la somme des distances de n points donnés
+est minimum. *Tôhoku Mathematical Journal*, 43, 355-386.
+
+Wood, A. T. A. (1994). Simulation of the von Mises Fisher distribution. *Communications
+in Statistics: Simulation and Computation*, 23(1), 157-164.

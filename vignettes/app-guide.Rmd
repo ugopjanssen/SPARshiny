@@ -1,0 +1,460 @@
+---
+title: "Using the SPARshiny app"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Using the SPARshiny app}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+The SPARshiny app fits a multivariate extreme value model to your data and lets you simulate event sets, compare model fits, and estimate measures of extreme risk such as return levels and return curves.
+No expert knowledge of the modelling framework is required. This guide walks through the app tab by tab. For what the model does underneath, see `vignette("methodology", package = "SPARshiny")`.
+
+**Contents**
+
+- [Starting the app](#starting-the-app)
+- [Preparing your data](#preparing-your-data)
+  - [What the file should look like](#what-the-file-should-look-like)
+  - [Missing values](#missing-values)
+  - [Converting your data with an AI assistant](#converting-your-data-with-an-ai-assistant)
+- [1 Data](#data)
+- [2 Preprocess](#preprocess)
+- [3 Fit](#fit)
+- [4 Diagnostics](#diagnostics)
+- [5 Results](#results)
+- [6 Compare](#compare)
+- [Limits and troubleshooting](#limits-and-troubleshooting)
+- [Glossary](#glossary)
+- [References](#references)
+
+# Starting the app
+
+```{r}
+# install.packages("remotes")
+remotes::install_github("callumbarltrop/SPAR-Shiny", subdir = "SPARshiny")
+SPARshiny::run_app()
+```
+
+The app opens in your browser or in the RStudio viewer. SPARshiny uses the `torch`
+package; the first time torch loads it downloads its own files, and if asked you
+should run `torch::install_torch()`.
+
+The tabs along the top are the steps, in order: **Data → Preprocess → Fit →
+Diagnostics → Results → Compare**. On every tab, settings are on the left and results on
+the right. Each step uses the output of the previous one, so a new fit clears the old
+diagnostics, simulations and comparisons.
+
+# Preparing your data
+
+## What the file should contain
+
+- **Format:** a `.csv` file with a header row, or an `.rds` file containing a data frame
+  or matrix. Matrices without column names get the names V1, V2, etc. The exact layout is
+  shown [below](#what-the-file-should-look-like).
+- **One row per time step, in time order**, for example one row per week if using weekly
+  maxima or minima, one row per day if using daily maxima or minima, and so on.
+- **The rows are treated as independent and identically distributed (IID).** The model
+  describes the joint distribution at a single time step; it does not model dependence
+  between time steps (persistence) or changes over time (trends or seasons). Time order
+  only matters for the "block" and "last" hold-out options. If your data have strong
+  seasonality or a trend, consider using one season, or removing the trend, before
+  uploading.
+- **One column per variable**, for example the weekly maxima at different observation stations.
+  Columns that aren't numeric (such as dates) are ignored.
+- **At least two variables.** There is no fixed limit on the number of variables; the
+  app checks memory before each step (see [Limits](#limits-and-troubleshooting)).
+- **No missing values.** Every variable needs a value at every time step; see
+  [Missing values](#missing-values) for how to deal with gaps before uploading.
+
+## What the file should look like
+
+The example data, saved as files, show the layout the app expects. You can make the same
+files in R:
+
+```{r}
+write.csv(SPARshiny::discharge2d, "my_data.csv", row.names = FALSE)
+saveRDS(SPARshiny::discharge2d, "my_data.rds")
+```
+
+**A `.csv` file**, opened in a text editor: a header row with the variable names, then one
+line per time step, with the values separated by commas.
+
+![The first lines of the example .csv file in a text editor.](figures/data_csv_text.png){width=100%}
+
+The same file opened in a spreadsheet program: row 1 holds the names, and each column
+holds one variable.
+
+![The example .csv file opened in a spreadsheet.](figures/data_csv_table.png){width=100%}
+
+When making a `.csv` file:
+
+- Use a comma between values and a point as the decimal mark (`12.76`, not `12,76`). Some
+  spreadsheet programs set to European formats save semicolon-separated files instead;
+  choose **CSV (comma delimited)** when saving.
+- Put only numbers in the variable columns: no units (`12.8 m3/s`), thousands separators
+  (`1,343`) or notes. Give units in the column name if you want them, e.g. `flow_m3s`.
+- Keep the names short and unique, using letters, numbers and underscores.
+- Don't add a column of row numbers (in R, use `row.names = FALSE`). A row-number column is
+  numeric, so the app would offer it as a variable; if one is there, untick it on the Data
+  tab.
+- A date column is fine and useful for your own checks: dates are text, so the app ignores
+  them.
+
+**An `.rds` file** holds an R data frame or matrix with one numeric column per variable.
+Read back into R, the example file looks like this:
+
+![The example .rds file read back into R.](figures/data_rds_console.png){width=100%}
+
+## Missing values
+
+The app needs a value for every variable at every time step, and it stops with a message
+if a ticked variable has missing values. Before uploading, count the gaps in each column
+(in R, `colSums(is.na(X))`). Also look for codes that stand for missing data, such as
+`-999` or `9999`: they look like numbers, so the app would treat them as real (and very
+extreme) values. Turn them into missing values first.
+
+There are two ways to deal with the gaps.
+
+- **Remove the rows with a missing value.** This is the simplest option, and it does not
+  invent any data. Since the rows are treated as independent, removing some does not upset
+  the model. It works well when few rows are affected and the gaps occur for reasons that
+  have nothing to do with the values themselves. Be careful when:
+  - one variable has far more gaps than the others: you may lose many rows that are
+    complete for every other variable. Consider leaving that variable out, or using only
+    the period in which all the variables were recorded;
+  - gaps are linked to the values, for example a gauge that fails during floods. Removing
+    those rows removes extreme events, and the model then underestimates the tail.
+- **Fill in (impute) the missing values.** This keeps the values the other variables
+  recorded at those time steps. Common methods, from simplest to most involved:
+  - linear interpolation in time, for short gaps (a few time steps) in a single series;
+  - regression on other variables recorded at the same time step, such as a nearby
+    station measuring the same quantity;
+  - multiple imputation, for example with the R package
+    [mice](https://CRAN.R-project.org/package=mice), which also reflects the uncertainty
+    in the filled values.
+
+  Filled-in values are usually smoother and less extreme than real ones, so filling in
+  many values, long gaps, or gaps during extreme events can make the tails and the
+  dependence between variables look weaker than they are.
+
+As a rule of thumb, if only a small share of rows (a few percent) have gaps, removing them
+is usually fine. Whichever option you choose, keep a record of what you did, so that the
+results can be reproduced.
+
+## Converting your data with an AI assistant
+
+If your data are in another layout, for example a long table with columns for date,
+station and value, an AI assistant (an LLM such as Claude) can convert them. Press
+**Copy prompt**, paste the prompt into the assistant together with your file, and check
+the result before uploading it. The prompt asks the assistant to check with you before
+removing or filling in missing values.
+
+```{=html}
+<div class="spar-prompt">
+<div class="spar-prompt-head"><span>Prompt for an AI assistant</span><button type="button" class="spar-copy" onclick="sparCopyPrompt(this)">Copy prompt</button></div>
+<pre id="spar-llm-prompt">I need to convert a data file into a CSV file for the SPARshiny app, which models the joint extremes of several variables. My data file is attached (or pasted below). Please convert it, following these rules exactly.
+
+Required format
+1. A plain-text CSV file: comma-separated, with "." as the decimal mark, UTF-8 encoded. No thousands separators, units, notes or extra header lines.
+2. The first line is a header row with one short, unique name per column, using only letters, numbers and underscores (e.g. station_A).
+3. One column per variable (wide format). If my data are in long format (e.g. columns date, station, value), pivot them so that each variable or station has its own column.
+4. One row per time step, in time order (oldest first). All values on a row must belong to the same time step, and every row must have the same time step (e.g. all weekly or all daily).
+5. At most one date or time column, written as text (e.g. 2001-01-07). Do not add a row-number or index column.
+6. Every other column must contain numbers only.
+7. No missing values. Treat blank cells, "NA", "n/a" and codes such as -999 or 9999 as missing. Before removing or filling in anything, tell me how many values are missing in each column and when, and ask me whether to (a) remove the rows with a missing value, or (b) fill them in, and if so how.
+8. Do not rescale, round, transform or otherwise change the values.
+
+If my data have a finer time step than I want to model (for example hourly values when I want daily maxima), ask me which period (day, week, ...) and which statistic (maximum, minimum, mean or total) to use before aggregating.
+
+When you are done, report: the number of rows and columns, the column names, the time step and the date range, the number of observations per year (e.g. 52 for weekly data, 365 for daily data), and anything you removed or changed. If you can run code, also give me the script (in R or Python) so that the conversion can be repeated.</pre>
+</div>
+<style>
+.spar-prompt { border: 1px solid #ccc; border-radius: 6px; background: #f7f7f7; margin: 1em 0; overflow: hidden; }
+.spar-prompt-head { display: flex; justify-content: space-between; align-items: center; padding: 0.4em 0.6em 0.4em 1em; background: #ececec; border-bottom: 1px solid #ccc; font-size: 0.85em; font-weight: bold; color: #444; }
+.spar-prompt pre { white-space: pre-wrap; max-height: 22em; overflow-y: auto; margin: 0; padding: 0.8em 1em; background: none; border: none; font-size: 0.85em; }
+.spar-copy { padding: 0.3em 0.9em; border: 1px solid #1f5fbf; border-radius: 4px; background: #1f5fbf; color: white; cursor: pointer; font-size: 0.85em; }
+.spar-copy:hover { background: #174a96; }
+</style>
+<script>
+function sparCopyPrompt(btn) {
+  var text = document.getElementById("spar-llm-prompt").innerText;
+  var done = function () {
+    btn.textContent = "Copied!";
+    setTimeout(function () { btn.textContent = "Copy prompt"; }, 2000);
+  };
+  var fallback = function () {
+    var a = document.createElement("textarea");
+    a.value = text; a.style.position = "fixed"; a.style.opacity = "0";
+    document.body.appendChild(a); a.select();
+    try { document.execCommand("copy"); done(); } catch (e) { btn.textContent = "Select the text to copy"; }
+    document.body.removeChild(a);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+}
+</script>
+```
+
+# Data
+
+Upload your file, or press **Or use example data** to load a two-variable example data set:
+weekly maxima of simulated river discharge for two rivers (78,250 weeks, in their raw
+units), taken from the data used in a recent application of the SPAR model
+(Murphy-Barltrop et al., 2026). The example only illustrates the app; any variables can be
+modelled in the same way.
+
+The package also contains a four-river version of these data, `discharge4d`, which the
+example button does not load. To try it in the app, save it as a file in R and upload that:
+
+```{r}
+write.csv(SPARshiny::discharge4d, "discharge4d.csv", row.names = FALSE)
+```
+
+- **Variables to model:** untick any column you want to leave out.
+- **Observations per year:** 52 for weekly data, 365 for daily data, and so on. This
+  turns probabilities per time step into return periods in years, so it matters for
+  every result.
+
+The right-hand side shows a summary of each variable, a scatter plot (every pair, if
+there are more than two variables) and a histogram of each variable. Use them to check
+that the data look as expected before going on.
+
+# Preprocess
+
+The model needs data that are centred, star-shaped and on comparable scales. This tab does
+that for you, following Murphy-Barltrop et al. (2026). This guide only says what to tick; the full
+details of the preprocessing, with the formulas and the reasons for each step, are in the
+methodology vignette, section "Preprocessing".
+
+- **Preprocess before fitting (recommended):** leave this ticked unless you have already preprocessed
+  the data yourself.
+- **Positive variables (0 or above):** tick the variables that cannot be negative, such
+  as rainfall, wind speed or humidity. The app ticks every column whose values are all 0 or
+  above; untick a variable if negative values are physically possible for it (e.g.,
+  temperature in degrees Celsius).
+- **Exact zeros** in the data (for example, dry days in rainfall) are allowed. The app checks
+  each ticked variable for zeros and, if it finds any, shifts that variable up by a small
+  amount before transforming it, so that the zeros can be transformed too. This avoids
+  infinite values in the preprocessing step. The table then calls it "positive, with zeros
+  (shifted)".
+
+The card on the right describes the transformation in words (the formulas are in the
+methodology vignette, section "Preprocessing"), lists each variable's standard deviation
+and median shift, and shows histograms before (grey) and after (blue). After
+preprocessing, each histogram should be roughly centred near 0 (the dashed line).
+
+All results are converted back and shown in the **original units**.
+
+# Fit
+
+This tab fits the model. With the default settings it takes seconds to a minute.
+
+| Setting | What it does | Default and advice |
+|---|---|---|
+| **Threshold quantile (tau)** | Points beyond this quantile of size, in each direction, are treated as extreme: about $1 - \tau$ of the data. | 0.8. Higher values use fewer, more extreme points: more faithful to the tail but noisier. |
+| **Hold out for checking the fit** | Keeps 10% of the data back, unseen by the model, for the Diagnostics tab. | A random 10% block of consecutive rows, which suits data that run in time. **Random 10%** holds out scattered rows instead, and **Last 10%** the most recent rows. Choose **Nothing** for a final fit on all data. |
+| **Extreme directions (tail)** | How new directions of extreme points are simulated. | Smoothed resampling. |
+| **Everything below the threshold (body)** | How the rest of the data are simulated. | Smoothed resampling. |
+| **Random seed** | Makes a fit repeatable. | Any whole number. |
+| **Neural network settings (advanced)** | Hidden layers and neurons for the threshold and GPD networks, and for the GAN. | Leave the defaults (3 layers of 16; GAN 3 of 64). Limits: 4 layers, 64 neurons (128 for the GAN); larger networks do not generally result in better fits. |
+
+The three simulation methods for the directions of the extreme points (the angular
+distribution in the joint tail):
+
+- **Resampling** samples observed directions exactly.
+- **Smoothed resampling** is the same as resampling, but adds a small random nudge, so new directions
+  appear near observed ones. The size of the nudge is chosen from your data
+  automatically (by cross-validation, which adds a few seconds to the fit) and is shown
+  in the Fit summary.
+- **GAN** trains a neural network to generate new directions. It is the most flexible
+  and much slower: expect minutes rather than seconds.
+
+The same simulation methods are also used to model the joint body, with a few extra
+steps. See the sections "Modelling the angular distribution" and "Modelling the joint
+body" of the methodology vignette for further details.
+
+When the fit is done, the **Fit summary** shows the time taken, the rows used and held
+out, whether the data were preprocessed, the share of points above the threshold (which should be close
+to $1 - \tau$) and the range of the GPD shape.
+
+**The fitted model across directions** plots the threshold $u(\bf{w})$, the GPD scale
+$\sigma(\bf{w})$ and the GPD shape $\xi(\bf{w})$:
+
+- With two variables, they are plotted against the polar angle of the direction: 0 is the
+  first variable large on its own, $\pi/2$ the second on its own, $\pi/4$ both large
+  together, and $\pm\pi$, $-\pi/2$ the low values.
+- With more variables, the card is called **Histograms of the estimated values**: one
+  histogram each of the estimated threshold, scale and shape over the data's directions.
+- A peak in the threshold or the scale shows the directions in which the data reach
+  furthest. A shape below 0 (the dashed line) means the tail has an upper limit in that
+  direction.
+
+# Diagnostics
+
+This tab checks the fit by simulating from the model and comparing the simulation with
+data.
+
+- **Compare the model with:** **the held-out data** is the fair test, since the model
+  never saw them. **The fitting data** shows how well the model reproduces what it was
+  trained on.
+- **Points to simulate:** 100,000 is quick; 1,000,000 gives smoother plots.
+
+Press **Run checks**, then look at the four tabs. All are in the original units, except
+the GPD QQ plot.
+
+- **GPD QQ:** checks the fit of the extremes on a common exponential scale. The points
+  should lie close to the red line and inside the grey band.
+- **Body:** points below the threshold. The diagonal panels are QQ plots for each
+  variable (points on the red line are good); the other panels show the data (top right,
+  grey) next to the simulation (bottom left, blue). The two clouds should look alike.
+- **Tail:** the same for points above the threshold, plus $\chi(q)$ for each pair: how
+  often one variable is extreme when the other is. The grey (data) and blue (model)
+  curves should be close.
+- **Overall:** the same for all points together.
+
+If the held-out checks look poor, try a different threshold quantile, more data, or the
+smoothed or GAN methods if you used plain resampling.
+
+# Results
+
+Press **Simulate** first (1,000,000 points is the default; 100,000 is quicker but rougher
+for rare events). The joint probability, return curves and return levels are estimated
+from that simulation, in the original units. The **event set** at the bottom is separate:
+it has its own settings and its own **Simulate event set** button.
+
+**Settings on the left**
+
+- **Tail:** **Upper tail** for high values, **Lower tail** for low values. This switch applies to every card on the tab.
+- **Probability of joint simultaneous extremes: which variables?** The variables in the
+  question.
+- **$N$:** the return period, in years, of each variable's own level.
+- **Simulated data (CSV):** downloads the whole simulation.
+- **Event set:** the number of years to simulate, the variables to include, the
+  **Simulate event set** button and the **Event set (CSV)** download.
+
+**How often do they happen simultaneously?** This answers: *how often are all the ticked
+variables beyond their own $N$-year return levels at the same time step?*
+
+- **SPARshiny:** the model's answer, as "1 in $N_J$ years", where $N_J$ is the joint
+  return period.
+- **If independent:** the answer if the variables had nothing to do with each other.
+- **Effect of dependence:** how many times more (or less) often it happens than under
+  independence.
+
+The box underneath gives each variable's $N$-year level in the original units (the formulas are in
+the methodology vignette, section "Using the simulation"). "1 in 400 years" means a
+chance of about 1/400 in any one year, not that it happens exactly once every 400 years.
+
+**Return curves.** For a pair of variables, each curve joins the combinations that are
+equally rare together: for every point $(x, y)$ on the 1-in-10-year curve, the two
+variables are beyond $x$ and $y$ at the same time step once every 10 years on average.
+
+- Choose the pair and the return periods (1, 10, 100, 1000 years).
+- The dashed curve is the 1-year curve estimated from the data alone. It should be close
+  to the model's 1-year curve.
+- **Log axes** spreads out skewed positive data that would otherwise sit in one corner. It only works when all values are above 0.
+
+**Return levels.** For each variable, the level exceeded on average once every $N$ years:
+model (curve) against data (points), from 1 to 1,000 years. The points and the curve
+should agree where there are data.
+
+**Event set.** A synthetic record from the fitted model, for as many years as you choose.
+It is separate from the joint probability: it does not use the **Simulate** button, the
+tail switch or $N$.
+
+- **Years to simulate:** for example 1,000. With weekly data (52 observations per year)
+  that is 52,000 rows.
+- **Variables in the event set:** any combination; you can change this after simulating.
+- Press **Simulate event set**. A progress bar in the corner shows how many years have
+  been simulated, and a message tells you when the event set is ready. The card shows the
+  number of years and rows and the first 10 rows; **Event set (CSV)** downloads the whole record.
+
+Every time step is included, not just the extremes: the body and the tail of the
+distribution, in your original units. The file has the columns **Year** and **Step**
+(the time step within the year, e.g. the week), then the chosen variables. Each time step
+is simulated independently, so the record has no persistence from one step to the next.
+
+# Compare
+
+This tab compares SPARshiny with the Heffernan-Tawn conditional extremes model, a commonly
+used model in extreme value applications. The card at the top introduces the model; the
+methodology vignette has more.
+
+The Heffernan-Tawn fitting is not our own work: it is implemented in the
+[texmex](https://CRAN.R-project.org/package=texmex) R package (Southworth, Heffernan and
+Metcalfe). The app uses Callum Murphy-Barltrop's code adapted from texmex
+([github.com/callumbarltrop/SPAR](https://github.com/callumbarltrop/SPAR)).
+
+- **Heffernan-Tawn threshold quantile:** the model is fitted to data where the
+  conditioning variable is above this quantile (0.9 by default).
+- **Points to simulate (each model):** the number of points simulated from SPARshiny and
+  from each Heffernan-Tawn fit.
+- **Heffernan-Tawn settings (advanced):** **Constrained fit** adds the constraints of
+  Keef, Papastathopoulos and Tawn (2013). It is more correct in theory, but 3 to 8 times
+  slower; most analyses use the default unconstrained fit.
+- **Plots: first and second variable**, and **Log axes** for skewed positive data.
+
+Press **Fit and compare**. It takes seconds (about a minute for a constrained fit with
+many variables).
+
+- **Table:** $\alpha$ and $\beta$ for each conditioning variable. $\alpha$ is how strongly
+  the other variable follows the conditioning one; $\beta$ is how fast its spread grows.
+- **Simulations:** Heffernan-Tawn conditioned on each variable (simulated only above the
+  red threshold line, where it applies), next to SPARshiny (the whole distribution, body
+  and tail). Grey is data above the threshold, dark is data below it, blue is the model.
+- **$\chi(q)$:** data, SPARshiny, and one Heffernan-Tawn curve for each conditioning
+  variable. The two Heffernan-Tawn curves estimate the same quantity, so any gap between
+  them shows that its separate fits disagree; SPARshiny gives one answer.
+
+# Limits and troubleshooting
+
+- **"Not enough memory for ..."** The app estimates the memory each step needs and stops
+  before running out. Simulate fewer points, or model fewer variables. On your own
+  computer you can raise the limit before starting the app:
+  `options(SPARshiny.max_mb = 4000)` (in MB; the default is 2000), then
+  `SPARshiny::run_app()`.
+- **"Neural network settings: at most ..."** The network sizes are capped at 4 hidden
+  layers and 64 neurons (128 for the GAN).
+- **"This model was fitted on everything, so there are no held-out years"**: refit with a
+  hold-out option, or compare with the fitting data instead.
+- **"A ticked variable has values below 0"**: untick it on the Preprocess tab; it will be
+  treated as real-valued. (Zeros are allowed; only negative values cause this.)
+- **Plots squashed into one corner:** tick **Log axes**, if your data are all above 0.
+- **The GAN is slow:** this is expected. Use smoothed resampling while exploring, and the
+  GAN for a final fit.
+
+# Glossary
+
+- **Return period ($N$ years):** an event with a return period of $N$ years has a chance of
+  about $1/N$ of happening in any one year. On average, one would expect one such event
+  every $N$ years.
+- **$N$-year level:** the value a single variable exceeds once every $N$ years on average.
+- **Simultaneous:** at the same time step (the same week, for weekly data), not just in
+  the same year.
+- **Threshold quantile ($\tau$):** the share of points treated as not extreme; about
+  $1 - \tau$ of points are in the joint tail.
+- **GPD (generalised Pareto distribution):** the distribution used for the radii of
+  extremes. Its **scale** sets how spread out they are, and its **shape** how heavy the
+  tail is.
+- **Hold-out data:** data kept back from fitting, used to check the model fairly.
+- **$\chi(q)$:** the chance that one variable is above its $q$-quantile, given that the
+  other one is. It is close to 0 if extremes rarely coincide, and close to 1 if they
+  usually do.
+- **Return curve:** for a pair of variables, the set of values $(x, y)$ for which the
+  chance that both variables are beyond $x$ and $y$ at the same time step equals a given
+  probability, e.g. that of a 1-in-$N$-year event.
+- **Event set:** a synthetic record simulated from the fitted model: every time step for a
+  chosen number of years, not just the extremes.
+
+# References
+
+Murphy-Barltrop, C. J. R., Richards, J., Poschlod, B., Sasse, A. and Zscheischler, J.
+(2026). Exploring climate change effects on concurrent floods and concurrent droughts
+via statistical deep learning. *Water Resources Research*. doi:10.1029/2026WR044519.

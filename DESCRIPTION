@@ -1,0 +1,30 @@
+Package: SPARshiny
+Type: Package
+Title: Deep Semi-Parametric Angular-Radial Models for Multivariate Extremes
+Version: 0.3.0
+Authors@R: c(
+    person("Callum", "Murphy-Barltrop", role = "aut",
+           email = "callum.murphy-barltrop@tu-dresden.de"),
+    person("Ugo", "Janssen", role = c("aut", "cre"),
+           email = "ugo.petrus.janssen@gmail.com"))
+Description: Fits deep semi-parametric angular-radial (SPAR) models to
+    multivariate data. Includes a neural quantile-regression threshold, a
+    neural generalised Pareto model for the radial tail, and resampling,
+    smoothed resampling or GANs for the angles. Provides simulation,
+    diagnostics, return levels and a Shiny app. Use of AI: Claude Opus 5.5
+    (Anthropic) was used extensively in developing this package, including to
+    write much of the code and documentation. The authors have checked the
+    generated code and take full responsibility for the package, the app and
+    their results.
+URL: https://github.com/callumbarltrop/SPAR-Shiny
+License: GPL (>= 3)
+Encoding: UTF-8
+Depends: R (>= 4.1)
+Imports: torch, stats, graphics, grDevices, utils, evd, shiny, bslib
+Suggests: 
+    knitr,
+    rmarkdown,
+    texmex
+Config/roxygen2/version: 8.1.1
+LazyData: true
+VignetteBuilder: knitr
