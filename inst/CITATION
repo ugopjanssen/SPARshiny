@@ -5,9 +5,9 @@ bibentry(
   author  = c(person("Ugo", "Janssen"), person(c("Callum", "J. R."), "Murphy-Barltrop")),
   year    = "2026",
   note    = "R package version 0.3.0",
-  url     = "https://github.com/callumbarltrop/SPAR-Shiny",
+  url     = "https://github.com/ugopjanssen/SPARshiny",
   textVersion = paste(
     "Janssen, U. and Murphy-Barltrop, C. J. R. (2026).",
     "SPARshiny: Deep semi-parametric angular-radial models for multivariate extremes.",
-    "R package version 0.3.0. https://github.com/callumbarltrop/SPAR-Shiny")
+    "R package version 0.3.0. https://github.com/ugopjanssen/SPARshiny")
 )

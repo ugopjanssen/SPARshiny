@@ -35,7 +35,7 @@ No expert knowledge of the modelling framework is required. This guide walks thr
 
 ```{r}
 # install.packages("remotes")
-remotes::install_github("callumbarltrop/SPAR-Shiny", subdir = "SPARshiny")
+remotes::install_github("ugopjanssen/SPARshiny")
 SPARshiny::run_app()
 ```
 

@@ -16,7 +16,8 @@ Description: Fits deep semi-parametric angular-radial (SPAR) models to
     write much of the code and documentation. The authors have checked the
     generated code and take full responsibility for the package, the app and
     their results.
-URL: https://github.com/callumbarltrop/SPAR-Shiny
+URL: https://github.com/ugopjanssen/SPARshiny
+BugReports: https://github.com/ugopjanssen/SPARshiny/issues
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.1)

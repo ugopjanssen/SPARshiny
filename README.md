@@ -14,7 +14,7 @@ simulate millions of new points, so you can estimate how often rare combinations
 
 ```r
 install.packages("remotes")
-remotes::install_github("callumbarltrop/SPAR-Shiny", subdir = "SPARshiny")
+remotes::install_github("ugopjanssen/SPARshiny")
 ```
 
 SPARshiny uses the `torch` package. The first time you load torch it downloads its own files;
@@ -73,7 +73,7 @@ If you use SPARshiny, or results from the app, in your work, please cite:
 
 > Janssen, U. and Murphy-Barltrop, C. J. R. (2026). *SPARshiny: Deep semi-parametric
 > angular-radial models for multivariate extremes*. R package version 0.3.0.
-> <https://github.com/callumbarltrop/SPAR-Shiny>
+> <https://github.com/ugopjanssen/SPARshiny>
 
 In BibTeX:
 
@@ -83,7 +83,7 @@ In BibTeX:
   author = {Ugo Janssen and Callum J. R. Murphy-Barltrop},
   year   = {2026},
   note   = {R package version 0.3.0},
-  url    = {https://github.com/callumbarltrop/SPAR-Shiny},
+  url    = {https://github.com/ugopjanssen/SPARshiny},
 }
 ```
 
