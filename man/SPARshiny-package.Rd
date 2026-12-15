@@ -6,7 +6,15 @@
 \alias{SPARshiny-package}
 \title{SPARshiny: Deep Semi-Parametric Angular-Radial Models for Multivariate Extremes}
 \description{
-Fits deep semi-parametric angular-radial (SPAR) models to multivariate data. Includes a neural quantile-regression threshold, a neural generalised Pareto model for the radial tail, and resampling, smoothed resampling or GANs for the angles. Provides simulation, diagnostics, return levels and a Shiny app.
+Fits deep semi-parametric angular-radial (SPAR) models to multivariate data. Includes a neural quantile-regression threshold, a neural generalised Pareto model for the radial tail, and resampling, smoothed resampling or GANs for the angles. Provides simulation, diagnostics, return levels and a Shiny app. Use of AI: Claude Opus 5.5 (Anthropic) was used extensively in developing this package, including to write much of the code and documentation. The authors have checked the generated code and take full responsibility for the package, the app and their results.
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/ugopjanssen/SPARshiny}
+  \item Report bugs at \url{https://github.com/ugopjanssen/SPARshiny/issues}
+}
+
 }
 \author{
 \strong{Maintainer}: Ugo Janssen \email{ugo.petrus.janssen@gmail.com}

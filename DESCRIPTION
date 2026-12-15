@@ -25,7 +25,6 @@ Imports: torch, stats, graphics, grDevices, utils, evd, shiny, bslib
 Suggests: 
     knitr,
     rmarkdown,
-    texmex
 Config/roxygen2/version: 8.1.1
 LazyData: true
 VignetteBuilder: knitr
