@@ -6,11 +6,13 @@
 #' Open the SPARshiny app
 #'
 #' @param ... Passed to shiny::shinyApp(), e.g. options = list(launch.browser = TRUE).
+#' @param launch.browser Open the app in your web browser (default `TRUE`). Use `FALSE` to open it in the RStudio window instead.
 #' @export
-run_app <- function(...) {
+run_app <- function(launch.browser = TRUE, ...) {
   options(shiny.maxRequestSize = 500 * 1024^2)   # allow uploads up to 500 MB (fits and large data sets)
   addResourcePath("deepspar", system.file("app", "www", package = "SPARshiny"))
-  shinyApp(ui = app_ui(), server = app_server, ...)
+  shinyApp(ui = app_ui(), server = app_server,
+           options = list(launch.browser = launch.browser), ...)
 }
 
 #' App look: colours and fonts (internal)

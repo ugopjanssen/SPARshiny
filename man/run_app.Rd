@@ -4,9 +4,11 @@
 \alias{run_app}
 \title{Open the SPARshiny app}
 \usage{
-run_app(...)
+run_app(launch.browser = TRUE, ...)
 }
 \arguments{
+\item{launch.browser}{Open the app in your web browser (default `TRUE`). Use `FALSE` to open it in the RStudio window instead.}
+
 \item{...}{Passed to shiny::shinyApp(), e.g. options = list(launch.browser = TRUE).}
 }
 \description{
